@@ -32,7 +32,7 @@
 | 配置项 | 默认值 | 说明 |
 | --- | --- | --- |
 | `enable_poll` | `true` | 是否启用定时轮询推送 |
-| `body_format` | `plain` | Release 更新日志发送格式：`plain`（Markdown 转纯文本，兼容所有平台，推荐）；`markdown`（保留原文，QQ 官方平台以 markdown 消息主动发送并渲染，其余平台自动回退纯文本） |
+| `body_format` | `auto` | Release 更新日志发送格式：`auto`（QQ 官方平台以 Markdown 发送渲染，其余平台自动转纯文本，推荐）；`plain`（始终纯文本）；`markdown`（始终保留原文，仅支持平台可渲染） |
 | `poll_interval` | `1800` | 轮询间隔（秒），最小 60 秒 |
 | `github_token` | 空 | GitHub Personal Access Token（可选）。未填写时按 IP 限流 60 次/小时，填写后提升至 5000 次/小时，建议填写（仅需 repo 读取权限） |
 | `api_base` | `https://api.github.com` | GitHub API 镜像地址，可改为代理/镜像（与 `http_proxy` 二选一，均填写时优先使用代理） |
@@ -46,8 +46,7 @@
 - 订阅数据通过 AstrBot 插件 KV 存储持久化，卸载/更新插件不会丢失
 - 网络请求使用 `aiohttp`（异步），不会阻塞 AstrBot 事件循环
 - 访问 GitHub 受限时，可在插件配置中选择使用镜像地址（`api_base`）或 HTTP 代理（`http_proxy`），二选一即可；未配置代理时仍支持通过环境变量（`HTTP_PROXY` / `HTTPS_PROXY`）走代理
-- `body_format=markdown` 时，QQ 官方平台（qqofficial）的主动推送会调用 botpy API 直接发送 markdown 消息渲染（AstrBot 的 `send_by_session` 对 qqofficial 仅支持纯文本）；其他平台自动回退为纯文本
-- `body_format=plain`（默认）时，GitHub Release 的 Markdown 更新日志会被转换为纯文本发送，兼容所有平台
+- `body_format=auto`（默认）时：QQ 官方平台（qqofficial）的订阅回复与主动推送均以 markdown 消息渲染（主动推送走 botpy API，因为 AstrBot 的 `send_by_session` 对 qqofficial 仅支持纯文本）；其他平台（如 NapCat/OneBot v11）自动把更新日志转换为纯文本发送
 
 ## 相关链接
 

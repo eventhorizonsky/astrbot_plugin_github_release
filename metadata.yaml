@@ -2,7 +2,7 @@ name: astrbot_plugin_github_release # 插件唯一识别名，以 astrbot_plugin
 display_name: GitHub Release 订阅 # 用于展示的名字（需要版本 >= v4.5.0）
 short_desc: 订阅 GitHub 仓库的 Release，新版本发布时自动推送更新日志。
 desc: 通过指令订阅指定 GitHub 仓库的 Release 消息，插件按可配置周期轮询，发现新 Release 时向对应会话推送更新日志；首次订阅时发送当前最新 Release 并记录。
-version: v1.0.1 # 插件版本号。格式：v1.1.1 或者 v1.1
+version: v1.0.2 # 插件版本号。格式：v1.1.1 或者 v1.1
 author: eventhorizonsky # 作者
 repo: https://github.com/eventhorizonsky/astrbot_plugin_github_release # 插件的仓库地址
 astrbot_version: ">=4.9.2" # 声明插件要求的 AstrBot 版本范围（使用了插件 KV 存储，需 >= 4.9.2）

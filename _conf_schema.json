@@ -7,10 +7,10 @@
   },
   "body_format": {
     "type": "string",
-    "default": "plain",
-    "options": ["plain", "markdown"],
+    "default": "auto",
+    "options": ["auto", "plain", "markdown"],
     "description": "Release 更新日志发送格式",
-    "hint": "plain: 将 Markdown 转换为纯文本，兼容所有平台（推荐）；markdown: 保留 Markdown 原文，QQ 官方平台会以 markdown 消息主动发送渲染，其余平台回退纯文本"
+    "hint": "auto: QQ 官方平台以 Markdown 发送渲染，其余平台转换为纯文本（推荐）；plain: 始终纯文本；markdown: 始终保留 Markdown 原文（仅 QQ 官方等支持平台可渲染）"
   },
   "poll_interval": {
     "type": "int",

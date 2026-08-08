@@ -12,6 +12,13 @@
     "description": "定时推送的消息发送格式",
     "hint": "markdown: 以 Markdown 标记发送（由 AstrBot 核心/平台决定是否渲染）；plain: 转换为纯文本发送；image: 渲染为图片发送（依赖 AstrBot 文转图服务，失败自动回退纯文本）"
   },
+  "t2i_template": {
+    "type": "string",
+    "default": "card",
+    "options": ["card", "", "base", "astrbot_powershell", "astrbot_vitepress"],
+    "description": "文转图渲染模板（image 模式使用）",
+    "hint": "card: 插件内置的卡片式模板（默认，仅本插件使用）；留空: 跟随 AstrBot 全局模板；base / astrbot_powershell / astrbot_vitepress: AstrBot 内置模板；也可在 data/t2i_templates 放置自定义模板后填写模板名"
+  },
   "poll_interval": {
     "type": "int",
     "default": 1800,
@@ -23,6 +30,12 @@
     "default": "",
     "description": "GitHub Personal Access Token（可选）",
     "hint": "填写后可提升 API 限流至 5000 次/小时，建议填写。仅需 repo 读取权限，无需写权限。"
+  },
+  "include_prerelease": {
+    "type": "bool",
+    "default": false,
+    "description": "是否接收预发布（Pre-release）版本的更新",
+    "hint": "GitHub 的 /releases/latest 默认不包含预发布版本。开启后改用 releases 列表接口，预发布版本也会触发推送。"
   },
   "api_base": {
     "type": "string",

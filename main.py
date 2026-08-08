@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from pathlib import Path
 from typing import Any
 
 import aiohttp
@@ -123,13 +124,19 @@ class GitHubReleasePlugin(Star):
     async def _fetch_latest_release(self, repo: str) -> dict[str, Any]:
         """获取指定仓库最新的 Release 数据。
 
+        GitHub 的 /releases/latest 只返回最新非预发布、非草稿的 Release；当开启
+        include_prerelease 时改用 /releases 列表接口，选取最新的非草稿 Release（包含预发布）。
+
         Raises:
             NoReleaseError: 仓库不存在或没有任何 Release。
             GitHubReleaseError: 其他 API 错误，如限流。
         """
         if self._session is None:
             raise GitHubReleaseError("HTTP 客户端尚未初始化")
-        url = f"{self._api_base()}/repos/{repo}/releases/latest"
+        if self._include_prerelease():
+            url = f"{self._api_base()}/repos/{repo}/releases?per_page=5"
+        else:
+            url = f"{self._api_base()}/repos/{repo}/releases/latest"
         async with self._session.get(
             url,
             headers=self._release_headers(),
@@ -144,7 +151,18 @@ class GitHubReleasePlugin(Star):
                 )
             if resp.status >= 400:
                 raise GitHubReleaseError(f"GitHub API 请求失败: HTTP {resp.status}")
-            return await resp.json()
+            data = await resp.json()
+            if self._include_prerelease():
+                if not isinstance(data, list):
+                    raise GitHubReleaseError("GitHub API 返回格式异常")
+                for item in data:
+                    if not item.get("draft"):
+                        return item
+                raise NoReleaseError(f"仓库 {repo} 没有任何已发布的 Release。")
+            return data
+
+    def _include_prerelease(self) -> bool:
+        return bool(self.config.get("include_prerelease", False))
 
     # ------------------------------------------------------------------
     # 消息构建与发送
@@ -232,7 +250,20 @@ class GitHubReleasePlugin(Star):
     async def _send_image(self, umo: str, text: str) -> bool:
         """将 Markdown 文本渲染为图片发送（依赖 AstrBot 文转图服务）。"""
         try:
-            res = await self.text_to_image(text)
+            tmpl = str(self.config.get("t2i_template", "card") or "").strip()
+            if tmpl == "card":
+                # 插件内置的卡片式模板，仅本插件使用
+                res = await self._render_bundled_card(text)
+            elif tmpl:
+                from astrbot.core import html_renderer
+
+                res = await html_renderer.render_t2i(
+                    text,
+                    return_url=True,
+                    template_name=tmpl,
+                )
+            else:
+                res = await self.text_to_image(text)
             if not res:
                 return False
             if str(res).startswith("http"):
@@ -244,6 +275,20 @@ class GitHubReleasePlugin(Star):
         except Exception as e:
             logger.warning(f"文转图发送失败，回退纯文本: {e}")
             return False
+
+    async def _render_bundled_card(self, text: str) -> str:
+        """使用插件自带的卡片式模板渲染图片。"""
+        from astrbot.core import html_renderer
+
+        tmpl_path = Path(__file__).resolve().parent / "templates" / "release_card.html"
+        tmpl_str = tmpl_path.read_text(encoding="utf-8")
+        return await html_renderer.render_custom_template(
+            tmpl_str,
+            {"text": text},
+            return_url=True,
+            # 覆盖默认的 JPEG quality=40，提升清晰度
+            options={"full_page": True, "type": "jpeg", "quality": 95},
+        )
 
     async def _save_subs(self) -> None:
         try:
@@ -298,7 +343,10 @@ class GitHubReleasePlugin(Star):
                     await self._send_text(umo, text)
                     await asyncio.sleep(0.5)
             else:
-                logger.info(f"仓库 {repo} 无新 Release，跳过")
+                logger.info(
+                    f"仓库 {repo} 无新 Release（当前最新: {release.get('tag_name')} "
+                    f"id={release.get('id')}，已记录 id={last_id}），跳过",
+                )
             await asyncio.sleep(1)
         if changed:
             await self._save_subs()

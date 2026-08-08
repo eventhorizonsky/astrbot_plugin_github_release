@@ -33,8 +33,10 @@
 | --- | --- | --- |
 | `enable_poll` | `true` | 是否启用定时轮询推送 |
 | `poll_send_mode` | `markdown` | 定时推送的消息发送格式：`markdown`（以 Markdown 标记发送，渲染与否由 AstrBot 核心/平台决定）；`plain`（转换为纯文本发送）；`image`（渲染为图片发送，需 AstrBot 文转图服务，失败自动回退纯文本） |
+| `t2i_template` | `card` | 文转图渲染模板（`image` 模式）：`card`（插件内置的卡片式模板，仅本插件使用，默认）；留空跟随 AstrBot 全局模板；`base` / `astrbot_powershell` / `astrbot_vitepress` 为 AstrBot 内置模板；也可在 `data/t2i_templates/` 放置自定义模板后填写模板名 |
 | `poll_interval` | `1800` | 轮询间隔（秒），最小 60 秒 |
 | `github_token` | 空 | GitHub Personal Access Token（可选）。未填写时按 IP 限流 60 次/小时，填写后提升至 5000 次/小时，建议填写（仅需 repo 读取权限） |
+| `include_prerelease` | `false` | 是否接收预发布（Pre-release）版本的更新。GitHub 的 `/releases/latest` 默认不含预发布，开启后预发布版本也会触发推送 |
 | `api_base` | `https://api.github.com` | GitHub API 镜像地址，可改为代理/镜像（与 `http_proxy` 二选一，均填写时优先使用代理） |
 | `http_proxy` | 空 | HTTP 代理地址，例如 `http://127.0.0.1:7890`（与 `api_base` 二选一，均填写时优先使用本项；留空则使用系统环境变量代理或直连） |
 | `request_timeout` | `15` | 请求超时时间（秒） |
@@ -42,7 +44,7 @@
 
 ## 实现说明
 
-- 使用 GitHub Releases API：`GET /repos/{owner}/{repo}/releases/latest`
+- 使用 GitHub Releases API：`GET /repos/{owner}/{repo}/releases/latest`（开启 `include_prerelease` 后改用 `GET /releases?per_page=5` 并挑选最新非草稿 Release，以包含预发布版本）
 - 订阅数据通过 AstrBot 插件 KV 存储持久化，卸载/更新插件不会丢失
 - 网络请求使用 `aiohttp`（异步），不会阻塞 AstrBot 事件循环
 - 访问 GitHub 受限时，可在插件配置中选择使用镜像地址（`api_base`）或 HTTP 代理（`http_proxy`），二选一即可；未配置代理时仍支持通过环境变量（`HTTP_PROXY` / `HTTPS_PROXY`）走代理

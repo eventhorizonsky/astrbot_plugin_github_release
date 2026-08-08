@@ -460,7 +460,9 @@ class GitHubReleasePlugin(Star):
             yield event.plain_result(
                 f"已订阅 GitHub 仓库 {repo}，有新 Release 将自动推送到本会话。首次订阅，当前最新 Release:",
             )
-            yield event.plain_result(
+            # 与定时推送一致，跟随 poll_send_mode / t2i_template 配置发送
+            await self._send_text(
+                event.unified_msg_origin,
                 self._format_release(repo, release, prefix="最新 Release"),
             )
         else:

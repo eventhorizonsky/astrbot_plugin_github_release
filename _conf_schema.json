@@ -1,0 +1,49 @@
+{
+  "enable_poll": {
+    "type": "bool",
+    "default": true,
+    "description": "是否启用定时轮询推送",
+    "hint": "关闭后仅能手动订阅/查询，不会自动推送新 Release"
+  },
+  "use_markdown": {
+    "type": "bool",
+    "default": true,
+    "description": "是否以 Markdown 格式发送更新内容",
+    "hint": "仅对支持 Markdown 的平台生效（如 QQ 官方），不支持的平台会忽略并发送纯文本"
+  },
+  "poll_interval": {
+    "type": "int",
+    "default": 1800,
+    "description": "轮询间隔（秒）",
+    "hint": "最小 60 秒，默认 1800 秒（30 分钟）"
+  },
+  "github_token": {
+    "type": "string",
+    "default": "",
+    "description": "GitHub Personal Access Token（可选）",
+    "hint": "填写后可提升 API 限流至 5000 次/小时，建议填写。仅需 repo 读取权限，无需写权限。"
+  },
+  "api_base": {
+    "type": "string",
+    "default": "https://api.github.com",
+    "description": "GitHub API 镜像地址",
+    "hint": "访问 GitHub 受限时可填写镜像/代理 API 地址，例如 https://github-api.example.com。与 http_proxy 二选一，均填写时优先使用 http_proxy。留空使用官方地址。"
+  },
+  "http_proxy": {
+    "type": "string",
+    "default": "",
+    "description": "HTTP 代理地址（可选）",
+    "hint": "例如 http://127.0.0.1:7890。与 api_base 镜像二选一，均填写时优先使用本项。留空则使用系统环境变量代理或直连。"
+  },
+  "request_timeout": {
+    "type": "int",
+    "default": 15,
+    "description": "请求超时时间（秒）"
+  },
+  "max_body_length": {
+    "type": "int",
+    "default": 1500,
+    "description": "Release 更新日志最大发送长度（字符）",
+    "hint": "超出的部分将被截断，防止消息过长"
+  }
+}

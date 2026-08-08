@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import asyncio
+import random
 import re
 from typing import Any
 
@@ -15,12 +16,14 @@ import aiohttp
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import Plain
+from astrbot.api.platform import MessageType
 from astrbot.api.star import Context, Star, register
 
 SUBS_KEY = "github_release_subscriptions"
 REPO_RE = re.compile(r"^[\w.\-]+/[\w.\-]+$")
 DEFAULT_API_BASE = "https://api.github.com"
 USER_AGENT = "astrbot-plugin-github-release"
+MARKDOWN_PLATFORMS = ("qqofficial",)
 
 
 class GitHubReleaseError(Exception):
@@ -105,6 +108,10 @@ class GitHubReleasePlugin(Star):
         except (TypeError, ValueError):
             return 1500
 
+    def _body_format(self) -> str:
+        fmt = str(self.config.get("body_format", "plain") or "plain").strip().lower()
+        return fmt if fmt in ("plain", "markdown") else "plain"
+
     # ------------------------------------------------------------------
     # GitHub API
     # ------------------------------------------------------------------
@@ -150,6 +157,33 @@ class GitHubReleasePlugin(Star):
     # 消息构建与发送
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _md_to_plain(text: str) -> str:
+        """将 Markdown 转换为易读的纯文本，保证在不支持 Markdown 的平台上显示干净。"""
+        lines = []
+        for raw in text.splitlines():
+            line = raw.strip()
+            if not line:
+                continue
+            if re.fullmatch(r"[-*_]{3,}", line):
+                continue
+            if re.fullmatch(r"\|[\s:\-|]+\|", line):
+                continue
+            line = re.sub(r"^#{1,6}\s*", "", line)
+            line = re.sub(r"^>\s?", "", line)
+            line = re.sub(r"^[-*+]\s+", "", line)
+            line = re.sub(r"^\d+\.\s+", "", line)
+            line = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", line)
+            line = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", line)
+            line = re.sub(r"`([^`]*)`", r"\1", line)
+            line = re.sub(r"\*\*([^*]+)\*\*", r"\1", line)
+            line = re.sub(r"__([^_]+)__", r"\1", line)
+            line = re.sub(r"\*([^*\n]+)\*", r"\1", line)
+            line = re.sub(r"_([^_\n]+)_", r"\1", line)
+            line = re.sub(r"~~([^~]+)~~", r"\1", line)
+            lines.append(line)
+        return "\n".join(lines)
+
     def _format_release(
         self,
         repo: str,
@@ -164,6 +198,8 @@ class GitHubReleasePlugin(Star):
             f"https://github.com/{repo}/releases/tag/{tag}",
         )
         body = (release.get("body") or "").strip()
+        if self._body_format() == "plain" and body:
+            body = self._md_to_plain(body)
         max_len = self._max_body_length()
         if len(body) > max_len:
             body = body[:max_len] + "\n...(内容过长已截断)"
@@ -182,13 +218,72 @@ class GitHubReleasePlugin(Star):
         return "\n".join(lines)
 
     async def _send_text(self, umo: str, text: str) -> None:
+        """发送文本到指定会话。body_format=markdown 时优先按支持 markdown 的平台主动发送。"""
+        if self._body_format() == "markdown":
+            if await self._try_send_markdown(umo, text):
+                return
+            # 回退为纯文本，避免在只支持纯文本的平台露出原始 markdown 语法
+            text = self._md_to_plain(text)
+        await self._send_plain(umo, text)
+
+    async def _send_plain(self, umo: str, text: str) -> None:
         try:
             chain = MessageChain([Plain(text)])
-            if self.config.get("use_markdown", True):
-                chain.use_markdown(True)
+            chain.use_markdown(False)
             await self.context.send_message(umo, chain)
         except Exception as e:
             logger.error(f"向会话 {umo} 发送消息失败: {e}")
+
+    async def _try_send_markdown(self, umo: str, text: str) -> bool:
+        """针对原生支持 markdown 的平台（如 QQ 官方）走 botpy 主动发送 markdown 消息。
+
+        AstrBot 的 context.send_message 走 send_by_session，其 qqofficial 实现只发送纯文本并
+        忽略 use_markdown_ 标记，因此这里直接调用 botpy API 发送 markdown，失败则回退纯文本。
+        """
+        try:
+            from astrbot.core.platform.astr_message_event import MessageSesion
+
+            session = MessageSesion.from_str(umo)
+        except Exception:
+            return False
+        if session.platform_id not in MARKDOWN_PLATFORMS:
+            return False
+        platform = self.context.get_platform_inst(session.platform_id)
+        if platform is None:
+            return False
+        try:
+            if getattr(platform.meta(), "name", "") != "qqofficial":
+                return False
+        except Exception:
+            return False
+        client = getattr(platform, "client", None)
+        api = getattr(client, "api", None)
+        if api is None:
+            return False
+        try:
+            from botpy.types.message import MarkdownPayload
+
+            markdown = MarkdownPayload(content=text)
+            if session.message_type == MessageType.GROUP_MESSAGE:
+                await api.post_group_message(
+                    group_openid=session.session_id,
+                    msg_type=2,
+                    markdown=markdown,
+                    msg_seq=random.randint(1, 10000),
+                )
+            elif session.message_type == MessageType.FRIEND_MESSAGE:
+                await api.post_c2c_message(
+                    openid=session.session_id,
+                    msg_type=2,
+                    markdown=markdown,
+                    msg_seq=random.randint(1, 10000),
+                )
+            else:
+                return False
+            return True
+        except Exception as e:
+            logger.warning(f"qqofficial markdown 主动发送失败，回退纯文本: {e}")
+            return False
 
     async def _save_subs(self) -> None:
         try:

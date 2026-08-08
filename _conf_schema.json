@@ -5,11 +5,12 @@
     "description": "是否启用定时轮询推送",
     "hint": "关闭后仅能手动订阅/查询，不会自动推送新 Release"
   },
-  "use_markdown": {
-    "type": "bool",
-    "default": true,
-    "description": "是否以 Markdown 格式发送更新内容",
-    "hint": "仅对支持 Markdown 的平台生效（如 QQ 官方），不支持的平台会忽略并发送纯文本"
+  "body_format": {
+    "type": "string",
+    "default": "plain",
+    "options": ["plain", "markdown"],
+    "description": "Release 更新日志发送格式",
+    "hint": "plain: 将 Markdown 转换为纯文本，兼容所有平台（推荐）；markdown: 保留 Markdown 原文，QQ 官方平台会以 markdown 消息主动发送渲染，其余平台回退纯文本"
   },
   "poll_interval": {
     "type": "int",

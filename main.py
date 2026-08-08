@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import asyncio
-import random
 import re
 from typing import Any
 
@@ -16,14 +15,12 @@ import aiohttp
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.message_components import Plain
-from astrbot.api.platform import MessageType
 from astrbot.api.star import Context, Star, register
 
 SUBS_KEY = "github_release_subscriptions"
 REPO_RE = re.compile(r"^[\w.\-]+/[\w.\-]+$")
 DEFAULT_API_BASE = "https://api.github.com"
 USER_AGENT = "astrbot-plugin-github-release"
-MARKDOWN_PLATFORMS = ("qqofficial",)
 
 
 class GitHubReleaseError(Exception):
@@ -108,33 +105,6 @@ class GitHubReleasePlugin(Star):
         except (TypeError, ValueError):
             return 1500
 
-    def _body_format(self) -> str:
-        fmt = str(self.config.get("body_format", "auto") or "auto").strip().lower()
-        return fmt if fmt in ("auto", "plain", "markdown") else "auto"
-
-    def _body_allow_markdown(self, platform_name: str = "") -> bool:
-        """根据配置与目标平台判断更新日志是否以 Markdown 原文发送。
-
-        - plain: 始终转纯文本。
-        - markdown: 始终保留 Markdown 原文。
-        - auto: 仅对原生支持 Markdown 的平台（如 QQ 官方）保留 Markdown，其余转纯文本。
-        """
-        fmt = self._body_format()
-        if fmt == "plain":
-            return False
-        if fmt == "markdown":
-            return True
-        return platform_name in MARKDOWN_PLATFORMS
-
-    @staticmethod
-    def _platform_name_from_umo(umo: str) -> str:
-        try:
-            from astrbot.core.platform.astr_message_event import MessageSesion
-
-            return MessageSesion.from_str(umo).platform_id
-        except Exception:
-            return ""
-
     # ------------------------------------------------------------------
     # GitHub API
     # ------------------------------------------------------------------
@@ -182,7 +152,7 @@ class GitHubReleasePlugin(Star):
 
     @staticmethod
     def _md_to_plain(text: str) -> str:
-        """将 Markdown 转换为易读的纯文本，保证在不支持 Markdown 的平台上显示干净。"""
+        """将 Markdown 转换为易读的纯文本，避免纯文本消息里露出原始 Markdown 语法。"""
         lines = []
         for raw in text.splitlines():
             line = raw.strip()
@@ -212,10 +182,7 @@ class GitHubReleasePlugin(Star):
         repo: str,
         release: dict[str, Any],
         prefix: str = "GitHub Release 更新",
-        allow_markdown: bool | None = None,
     ) -> str:
-        if allow_markdown is None:
-            allow_markdown = self._body_allow_markdown()
         tag = release.get("tag_name") or "unknown"
         name = release.get("name") or tag
         published = release.get("published_at") or ""
@@ -224,8 +191,6 @@ class GitHubReleasePlugin(Star):
             f"https://github.com/{repo}/releases/tag/{tag}",
         )
         body = (release.get("body") or "").strip()
-        if not allow_markdown and body:
-            body = self._md_to_plain(body)
         max_len = self._max_body_length()
         if len(body) > max_len:
             body = body[:max_len] + "\n...(内容过长已截断)"
@@ -243,73 +208,41 @@ class GitHubReleasePlugin(Star):
         lines.append(f"链接: {url}")
         return "\n".join(lines)
 
-    async def _send_text(self, umo: str, text: str) -> None:
-        """发送文本到指定会话。目标平台支持 Markdown 时优先以 markdown 消息发送。"""
-        platform_name = self._platform_name_from_umo(umo)
-        if self._body_allow_markdown(platform_name):
-            if await self._try_send_markdown(umo, text):
-                return
-            # 回退为纯文本，避免在只支持纯文本的平台露出原始 markdown 语法
-            text = self._md_to_plain(text)
-        await self._send_plain(umo, text)
+    def _send_mode(self) -> str:
+        mode = str(self.config.get("poll_send_mode", "markdown") or "markdown")
+        mode = mode.strip().lower()
+        return mode if mode in ("markdown", "plain", "image") else "markdown"
 
-    async def _send_plain(self, umo: str, text: str) -> None:
+    async def _send_text(self, umo: str, text: str) -> None:
+        mode = self._send_mode()
+        if mode == "image":
+            if await self._send_image(umo, text):
+                return
+            # 文转图失败，回退为纯文本
+            text = self._md_to_plain(text)
+        elif mode == "plain":
+            text = self._md_to_plain(text)
         try:
             chain = MessageChain([Plain(text)])
-            chain.use_markdown(False)
+            chain.use_markdown(mode == "markdown")
             await self.context.send_message(umo, chain)
         except Exception as e:
             logger.error(f"向会话 {umo} 发送消息失败: {e}")
 
-    async def _try_send_markdown(self, umo: str, text: str) -> bool:
-        """针对原生支持 markdown 的平台（如 QQ 官方）走 botpy 主动发送 markdown 消息。
-
-        AstrBot 的 context.send_message 走 send_by_session，其 qqofficial 实现只发送纯文本并
-        忽略 use_markdown_ 标记，因此这里直接调用 botpy API 发送 markdown，失败则回退纯文本。
-        """
+    async def _send_image(self, umo: str, text: str) -> bool:
+        """将 Markdown 文本渲染为图片发送（依赖 AstrBot 文转图服务）。"""
         try:
-            from astrbot.core.platform.astr_message_event import MessageSesion
-
-            session = MessageSesion.from_str(umo)
-        except Exception:
-            return False
-        if session.platform_id not in MARKDOWN_PLATFORMS:
-            return False
-        platform = self.context.get_platform_inst(session.platform_id)
-        if platform is None:
-            return False
-        try:
-            if getattr(platform.meta(), "name", "") != "qqofficial":
+            res = await self.text_to_image(text)
+            if not res:
                 return False
-        except Exception:
-            return False
-        client = getattr(platform, "client", None)
-        api = getattr(client, "api", None)
-        if api is None:
-            return False
-        try:
-            from botpy.types.message import MarkdownPayload
-
-            markdown = MarkdownPayload(content=text)
-            if session.message_type == MessageType.GROUP_MESSAGE:
-                await api.post_group_message(
-                    group_openid=session.session_id,
-                    msg_type=2,
-                    markdown=markdown,
-                    msg_seq=random.randint(1, 10000),
-                )
-            elif session.message_type == MessageType.FRIEND_MESSAGE:
-                await api.post_c2c_message(
-                    openid=session.session_id,
-                    msg_type=2,
-                    markdown=markdown,
-                    msg_seq=random.randint(1, 10000),
-                )
+            if str(res).startswith("http"):
+                chain = MessageChain().url_image(str(res))
             else:
-                return False
+                chain = MessageChain().file_image(str(res))
+            await self.context.send_message(umo, chain)
             return True
         except Exception as e:
-            logger.warning(f"qqofficial markdown 主动发送失败，回退纯文本: {e}")
+            logger.warning(f"文转图发送失败，回退纯文本: {e}")
             return False
 
     async def _save_subs(self) -> None:
@@ -360,15 +293,8 @@ class GitHubReleasePlugin(Star):
                 entry["last_release_id"] = release.get("id")
                 entry["last_release_tag"] = release.get("tag_name")
                 changed = True
+                text = self._format_release(repo, release)
                 for umo in list(entry.get("subscribers", [])):
-                    allow_md = self._body_allow_markdown(
-                        self._platform_name_from_umo(umo),
-                    )
-                    text = self._format_release(
-                        repo,
-                        release,
-                        allow_markdown=allow_md,
-                    )
                     await self._send_text(umo, text)
                     await asyncio.sleep(0.5)
             else:
@@ -487,14 +413,7 @@ class GitHubReleasePlugin(Star):
                 f"已订阅 GitHub 仓库 {repo}，有新 Release 将自动推送到本会话。首次订阅，当前最新 Release:",
             )
             yield event.plain_result(
-                self._format_release(
-                    repo,
-                    release,
-                    prefix="最新 Release",
-                    allow_markdown=self._body_allow_markdown(
-                        event.get_platform_name(),
-                    ),
-                ),
+                self._format_release(repo, release, prefix="最新 Release"),
             )
         else:
             yield event.plain_result(f"本会话已订阅过仓库 {repo}，无需重复订阅。")
